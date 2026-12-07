@@ -21,3 +21,9 @@ Thumbs.db
 # Node (safety net — frontend/ has its own .gitignore for this too)
 node_modules/
  
+
+.env
+backend/.env
+backend/secret.txt
+backend/test.txt
+backend/cmd/storage/uploads/
