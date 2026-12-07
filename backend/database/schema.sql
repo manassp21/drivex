@@ -4,6 +4,7 @@ CREATE TABLE users (
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT NOW()
+    deleted_at TIMESTAMPZ
 );
 
 -- Folders table
@@ -13,6 +14,7 @@ CREATE TABLE folders (
     owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     parent_id UUID REFERENCES folders(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT NOW()
+    deleted_at TIMESTAMPZ
 );
 
 -- Files table

@@ -9,7 +9,7 @@ type User struct {
 	PasswordHash string    `json:"-" db:"password_hash"`
 	CreatedAt    time.Time `json:"created_at" db:"created_at"`
 }
- 
+
 type Folder struct {
 	ID        string    `json:"id" db:"id"`
 	Name      string    `json:"name" db:"name"`
