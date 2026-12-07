@@ -57,30 +57,35 @@ func GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
 	return user, nil
 }
 
+var ErrNotFound = errors.New("not found")
 
 func CreateFolder(ctx context.Context, name, ownerID string, parentID *string) (*models.Folder, error) {
 	folder := &models.Folder{}
-	err := DB.QueryRow(ctx,
-		"INSERT INTO folders (name, owner_id, parent_id) VALUES ($1, $2, $3) RETURNING id, name, owner_id, parent_id, created_at",
+	err := DB.QueryRow(ctx, `
+		INSERT INTO folders (name, owner_id, parent_id)
+		SELECT $1::text, $2::uuid, $3::uuid
+		WHERE $3::uuid IS NULL OR EXISTS (
+			SELECT 1 FROM folders
+			WHERE id = $3::uuid AND owner_id = $2::uuid AND deleted_at IS NULL)
+		RETURNING id, name, owner_id, parent_id, created_at`,
 		name, ownerID, parentID,
 	).Scan(&folder.ID, &folder.Name, &folder.OwnerID, &folder.ParentID, &folder.CreatedAt)
-
-	if err != nil {
-		return nil, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound // parent missing or not yours; indistinguishable on purpose
 	}
-	return folder, nil
+	return folder, err
 }
 
-func GetFolder(ctx context.Context, id string) (*models.Folder, error) {
+func GetFolder(ctx context.Context, id , ownerID string) (*models.Folder, error) {
 	folder := &models.Folder{}
 	err := DB.QueryRow(ctx,
-		"SELECT id, name, owner_id, parent_id, created_at FROM folders WHERE id = $1 AND deleted_at = NULL",
-		id,
+		"SELECT id, name, owner_id, parent_id, created_at FROM folders WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+		id, ownerID, 
 	).Scan(&folder.ID, &folder.Name, &folder.OwnerID, &folder.ParentID, &folder.CreatedAt)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("folder not found")
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}
@@ -119,14 +124,14 @@ func ListFolders(ctx context.Context, ownerID string, parentID *string) ([]*mode
 	return folders, rows.Err()
 }
 
-func DeleteFolder(ctx context.Context, id string) error {
-	result, err := DB.Exec(ctx, "UPDATE folders SET deleted_at = now() WHERE id = $1", id)
+func DeleteFolder(ctx context.Context, id , ownerID string) error {
+	result, err := DB.Exec(ctx, "UPDATE folders SET deleted_at = now() WHERE id = $1 AND owner_id = $2", id, ownerID,)
 	if err != nil {
 		return err
 	}
 
 	if result.RowsAffected() == 0 {
-		return errors.New("folder not found")
+		return ErrNotFound
 	}
 
 	return nil
@@ -147,16 +152,16 @@ func CreateFile(ctx context.Context, name, ownerID string, folderID *string, siz
 	return file, nil
 }
 
-func GetFile(ctx context.Context, id string) (*models.File, error) {
+func GetFile(ctx context.Context, id string, ownerID string) (*models.File, error) {
 	file := &models.File{}
 	err := DB.QueryRow(ctx,
-		"SELECT id, name, owner_id, folder_id, size_bytes, mime_type, storage_key, created_at, updated_at FROM files WHERE id = $1 AND deleted_at = NULL",
-		id,
+		"SELECT id, name, owner_id, folder_id, size_bytes, mime_type, storage_key, created_at, updated_at FROM files WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+		id, ownerID,
 	).Scan(&file.ID, &file.Name, &file.OwnerID, &file.FolderID, &file.SizeBytes, &file.MimeType, &file.StorageKey, &file.CreatedAt, &file.UpdatedAt)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("file not found")
+			return nil, ErrNotFound
 		}
 		return nil, err
 	}
@@ -195,14 +200,14 @@ func ListFiles(ctx context.Context, ownerID string, folderID *string) ([]*models
 	return files, rows.Err()
 }
 
-func DeleteFile(ctx context.Context, id string) error {
-	result, err := DB.Exec(ctx, "DELETE FROM files WHERE id = $1", id)
+func DeleteFile(ctx context.Context, id, ownerID string) error {
+	result, err := DB.Exec(ctx, "DELETE FROM files WHERE id = $1 AND owner_id = $2", id, ownerID)
 	if err != nil {
 		return err
 	}
 
 	if result.RowsAffected() == 0 {
-		return errors.New("file not found")
+		return ErrNotFound
 	}
 
 	return nil

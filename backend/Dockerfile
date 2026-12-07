@@ -1,12 +1,14 @@
-FROM golang:1.22-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o drivex-backend .
+COPY backend/ ./backend/
+RUN CGO_ENABLED=0 go build -o /server ./backend/cmd
 
-FROM alpine:latest
-WORKDIR /root/
-COPY --from=builder /app/drivex-backend .
+FROM alpine:3.20
+RUN adduser -D app
+USER app
+WORKDIR /home/app
+COPY --from=builder /server .
 EXPOSE 8080
-CMD ["./drivex-backend"]
+CMD ["./server"]
