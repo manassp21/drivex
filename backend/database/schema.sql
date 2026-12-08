@@ -4,7 +4,7 @@ CREATE TABLE users (
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT NOW()
-    deleted_at TIMESTAMPZ
+    deleted_at TIMESTAMPZ  
 );
 
 -- Folders table
@@ -36,3 +36,16 @@ CREATE INDEX idx_folders_parent_id ON folders(parent_id);
 CREATE INDEX idx_files_owner_id ON files(owner_id);
 CREATE INDEX idx_files_folder_id ON files(folder_id);
 CREATE INDEX idx_users_email ON users(email);
+"n$sql"
+nCREATE TABLE IF NOT EXISTS refresh_tokens (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    family_id  UUID NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at    TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_family ON refresh_tokens(family_id);

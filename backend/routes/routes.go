@@ -110,6 +110,11 @@ func newRouter(store storage.Storage, limiter func(http.Handler) http.Handler) *
 		r.With(authmw.AuthMiddleware).Get("/me", getMe)
 	})
 
+	r.Route("/api/auth", func(r chi.Router) {
+		r.Post("/refresh", refreshHandler)
+		r.Post("/logout", logoutHandler)
+	})
+
 	r.Group(func(r chi.Router) {
 		r.Use(authmw.AuthMiddleware)
 
@@ -209,7 +214,7 @@ func loginUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := auth.GenerateToken(user.ID)
+	token, err := issueSession(w, r, user.ID)
 	if err != nil {
 		log.Println("token error:", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

@@ -1,60 +1,75 @@
 package auth
 
-import(
-	"golang.org/x/crypto/bcrypt"
-	"github.com/golang-jwt/jwt/v5"
+import (
+	"errors"
 	"os"
 	"time"
-	"errors"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
-var jwtSecret = os.Getenv("JWT_SECRET")
+const AccessTTL = 15 * time.Minute
 
-func GenerateToken(userID string) (string, error) {
+func secret() ([]byte, error) {
+	s := os.Getenv("JWT_SECRET")
+	if len(s) < 32 {
+		return nil, errors.New("JWT_SECRET must be set and at least 32 characters")
+	}
+	return []byte(s), nil
+}
+
+func CheckConfig() error {
+	_, err := secret()
+	return err
+}
+
+func GenerateAccessToken(userID string) (string, error) {
+	key, err := secret()
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
 	claims := jwt.MapClaims{
 		"user_id": userID,
-		"exp": time.Now().Add(24 * time.Hour).Unix(),  // expires in 24 hours
+		"iat":     now.Unix(),
+		"exp":     now.Add(AccessTTL).Unix(),
 	}
-	
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, err := token.SignedString([]byte(jwtSecret))
-	
-	return tokenString, err
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
 }
 
 func ValidateToken(tokenString string) (string, error) {
-	token, err := jwt.Parse(tokenString, func(t *jwt.Token) (interface{}, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("unexpected signing method")
-		}
-		return []byte(jwtSecret), nil
-	})
+	key, err := secret()
+	if err != nil {
+		return "", err
+	}
+	token, err := jwt.Parse(tokenString,
+		func(t *jwt.Token) (interface{}, error) { return key, nil },
+		jwt.WithValidMethods([]string{"HS256"}),
+		jwt.WithExpirationRequired(),
+	)
 	if err != nil || !token.Valid {
 		return "", errors.New("invalid token")
 	}
-
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
 		return "", errors.New("invalid claims")
 	}
-
 	userID, ok := claims["user_id"].(string)
-	if !ok {
+	if !ok || userID == "" {
 		return "", errors.New("user_id missing or wrong type in token")
 	}
-
 	return userID, nil
 }
 
-func HashPassword(password string)(string, error){
-	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+func HashPassword(password string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return "", err
 	}
-	return string(bytes), nil
+	return string(b), nil
 }
 
-func ComparePassword(password string, hashedPassword string)(error){
-	err := bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
-	return err
+func ComparePassword(password string, hashedPassword string) error {
+	return bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
 }
