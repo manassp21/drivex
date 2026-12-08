@@ -5,7 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
-
+	"time"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/manassp21/drivex/backend/database"
@@ -46,6 +46,7 @@ func main() {
 	defer pool.Close()
 
 	database.DB = pool
+	database.RunRefreshCleanup(ctx, time.Hour)
 	log.Println("connected to drivex db")
 
 	log.Println("server starting on :8080")
