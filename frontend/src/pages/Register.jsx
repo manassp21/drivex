@@ -19,9 +19,10 @@ function Register() {
         body: JSON.stringify({ email, password }),
       });
 
-      if (!res.ok) {
-        throw new Error('Registration failed');
-      }
+      if (res.status === 409) throw new Error('That email is already registered');
+      if (res.status === 429) throw new Error('Too many attempts, wait a moment and retry');
+      if (res.status === 400) throw new Error((await res.text()).trim() || 'Check your details');
+      if (!res.ok) throw new Error('Registration failed');
 
       navigate('/login');
     } catch (err) {

@@ -1,5 +1,16 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import {
+  apiFetch,
+  listFolders,
+  listFiles,
+  createFolder,
+  uploadFile,
+  deleteFile,
+  deleteFolder,
+  downloadFile,
+  logout,
+} from '../api';
 import './Home.css';
 
 /* ---------- helpers ---------- */
@@ -90,50 +101,27 @@ function Home() {
   const [uploading, setUploading] = useState(false);
   const navigate = useNavigate();
 
-  const token = localStorage.getItem('token');
-
   useEffect(() => {
-    if (!token) {
-      navigate('/login');
-      return;
-    }
     loadData();
   }, [folderID]);
 
   async function loadData() {
     setLoading(true);
     try {
-      const folderQuery = folderID ? `?parent_id=${folderID}` : '';
-      const fileQuery = folderID ? `?folder_id=${folderID}` : '';
-      const headers = { Authorization: `Bearer ${token}` };
-
-      const [foldersRes, filesRes, currentRes] = await Promise.all([
-        fetch(`/api/folders${folderQuery}`, { headers }),
-        fetch(`/api/files${fileQuery}`, { headers }),
-        folderID ? fetch(`/api/folders/${folderID}`, { headers }) : null,
+      const [folderList, fileList, current] = await Promise.all([
+        listFolders(folderID),
+        listFiles(folderID),
+        folderID ? apiFetch(`/api/folders/${folderID}`).catch(() => null) : null,
       ]);
-
-      if (foldersRes.status === 401 || filesRes.status === 401) {
-        localStorage.removeItem('token');
+      setFolders(folderList || []);
+      setFiles(fileList || []);
+      setCurrentFolder(current);
+      setError('');
+    } catch (err) {
+      if (err.status === 401) {
         navigate('/login');
         return;
       }
-
-      if (!foldersRes.ok) {
-        const text = await foldersRes.text();
-        throw new Error(`Folders: ${text || foldersRes.status}`);
-      }
-      if (!filesRes.ok) {
-        const text = await filesRes.text();
-        throw new Error(`Files: ${text || filesRes.status}`);
-      }
-
-      setFolders((await foldersRes.json()) || []);
-      setFiles((await filesRes.json()) || []);
-      setCurrentFolder(currentRes && currentRes.ok ? await currentRes.json() : null);
-      setError('');
-    } catch (err) {
-      console.error('loadData error:', err);
       setError(err.message || 'Failed to load data');
     } finally {
       setLoading(false);
@@ -143,20 +131,8 @@ function Home() {
   async function handleCreateFolder(e) {
     e.preventDefault();
     if (!newFolderName.trim()) return;
-
     try {
-      const res = await fetch('/api/folders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ name: newFolderName.trim(), parent_id: folderID || null }),
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to create folder');
-      }
+      await createFolder(newFolderName.trim(), folderID);
       setNewFolderName('');
       loadData();
     } catch (err) {
@@ -167,14 +143,7 @@ function Home() {
   async function handleDeleteFolder(id, name) {
     if (!window.confirm(`Delete the folder "${name}"?`)) return;
     try {
-      const res = await fetch(`/api/folders/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to delete folder');
-      }
+      await deleteFolder(id);
       loadData();
     } catch (err) {
       setError(err.message);
@@ -185,22 +154,12 @@ function Home() {
     const input = e.target;
     const file = input.files[0];
     if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-    if (folderID) formData.append('folder_id', folderID);
-
     setUploading(true);
     try {
-      const res = await fetch('/api/files', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      if (!res.ok) throw new Error('Upload failed. Files must be under 25 MB.');
+      await uploadFile(file, folderID);
       loadData();
     } catch (err) {
-      setError(err.message);
+      setError(err.status === 413 ? 'Files must be under 25 MB.' : err.message);
     } finally {
       input.value = '';
       setUploading(false);
@@ -210,11 +169,7 @@ function Home() {
   async function handleDeleteFile(id, name) {
     if (!window.confirm(`Delete "${name}"?`)) return;
     try {
-      const res = await fetch(`/api/files/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Failed to delete file');
+      await deleteFile(id);
       loadData();
     } catch (err) {
       setError(err.message);
@@ -223,27 +178,14 @@ function Home() {
 
   async function handleDownloadFile(id, filename) {
     try {
-      const res = await fetch(`/api/files/${id}/download`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Download failed');
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      await downloadFile(id, filename);
     } catch (err) {
       setError(err.message);
     }
   }
 
-  function handleLogout() {
-    localStorage.removeItem('token');
+  async function handleLogout() {
+    await logout();
     navigate('/login');
   }
 

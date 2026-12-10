@@ -46,7 +46,7 @@ func main() {
 	defer pool.Close()
 
 	database.DB = pool
-	database.RunRefreshCleanup(ctx, time.Hour)
+	go database.RunRefreshCleanup(ctx, time.Hour)
 	log.Println("connected to drivex db")
 
 	log.Println("server starting on :8080")
