@@ -124,17 +124,42 @@ func ListFolders(ctx context.Context, ownerID string, parentID *string) ([]*mode
 	return folders, rows.Err()
 }
 
-func DeleteFolder(ctx context.Context, id , ownerID string) error {
-	result, err := DB.Exec(ctx, "UPDATE folders SET deleted_at = now() WHERE id = $1 AND owner_id = $2", id, ownerID,)
+func DeleteFolder(ctx context.Context, id, ownerID string) error {
+	tx, err := DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback(ctx)
 
-	if result.RowsAffected() == 0 {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE subtree AS (
+			SELECT id FROM folders
+			WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
+			UNION ALL
+			SELECT f.id FROM folders f
+			JOIN subtree s ON f.parent_id = s.id
+			WHERE f.owner_id = $2 AND f.deleted_at IS NULL
+		)
+		UPDATE folders SET deleted_at = now()
+		WHERE id IN (SELECT id FROM subtree)
+		RETURNING id::text`, id, ownerID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
 		return ErrNotFound
 	}
 
-	return nil
+	if _, err := tx.Exec(ctx, `
+		UPDATE files SET deleted_at = now()
+		WHERE deleted_at IS NULL AND folder_id = ANY(($1::text[])::uuid[])`, ids); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 
