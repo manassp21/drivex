@@ -55,8 +55,9 @@ func (s *memStore) Delete(ctx context.Context, key string) error {
 }
 
 type client struct {
-	t *testing.T
-	h http.Handler
+	t     *testing.T
+	h     http.Handler
+	store *memStore
 }
 
 func setup(t *testing.T) client {
@@ -73,7 +74,8 @@ func setup(t *testing.T) client {
 	database.DB = pool
 
 	noLimit := func(next http.Handler) http.Handler { return next }
-		return client{t: t, h: newRouter(&memStore{m: map[string][]byte{}}, noLimit, noLimit)}
+		store := &memStore{m: map[string][]byte{}}
+	return client{t: t, h: newRouter(store, noLimit, noLimit), store: store}
 }
 
 func (c client) do(method, path, token string, body any) *httptest.ResponseRecorder {

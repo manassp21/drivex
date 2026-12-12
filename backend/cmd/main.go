@@ -47,6 +47,7 @@ func main() {
 
 	database.DB = pool
 	go database.RunRefreshCleanup(ctx, time.Hour)
+	go database.RunTrashPurge(ctx, store, time.Hour, 30*24*time.Hour)
 	log.Println("connected to drivex db")
 
 	log.Println("server starting on :8080")

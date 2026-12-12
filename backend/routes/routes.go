@@ -112,12 +112,6 @@ func newRouter(store storage.Storage, limiter, authLimiter func(http.Handler) ht
 
 	r.Get("/health", healthHandler)
 
-	r.Route("/api/users", func(r chi.Router) {
-		r.Post("/register", RegisterUser)
-		r.Post("/login", loginUser)
-		r.With(authmw.AuthMiddleware).Get("/me", getMe)
-	})
-
 	r.Route("/api/auth", func(r chi.Router) {
 		r.Post("/refresh", refreshHandler)
 		r.Post("/logout", logoutHandler)
@@ -125,12 +119,14 @@ func newRouter(store storage.Storage, limiter, authLimiter func(http.Handler) ht
 
 	r.Group(func(r chi.Router) {
 		r.Use(authmw.AuthMiddleware)
+		r.Use(limiter)
 
 		r.Route("/api/folders", func(r chi.Router) {
 			r.Get("/", listFolders)
 			r.Post("/", createFolder)
 			r.Get("/{id}", getFolder)
 			r.Delete("/{id}", deleteFolder)
+			r.Post("/{id}/restore", restoreFolder)
 		})
 
 		r.Route("/api/files", func(r chi.Router) {
@@ -139,6 +135,14 @@ func newRouter(store storage.Storage, limiter, authLimiter func(http.Handler) ht
 			r.Get("/{id}", getFile)
 			r.Get("/{id}/download", downloadFile)
 			r.Delete("/{id}", deleteFile)
+			r.Post("/{id}/restore", restoreFile)
+		})
+
+		r.Route("/api/trash", func(r chi.Router) {
+			r.Get("/", listTrash)
+			r.Delete("/", emptyTrash)
+			r.Delete("/files/{id}", purgeFile)
+			r.Delete("/folders/{id}", purgeFolder)
 		})
 	})
 
@@ -474,17 +478,111 @@ func deleteFile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file not found", http.StatusNotFound)
 		return
 	}
-	file, err := database.GetFile(r.Context(), id, ownerID)
-	if err != nil {
-		dbError(w, err, "file")
-		return
-	}
+	// Soft delete: the blob stays in storage until the item is purged.
 	if err := database.DeleteFile(r.Context(), id, ownerID); err != nil {
 		dbError(w, err, "file")
 		return
 	}
-	if err := fileStorage.Delete(r.Context(), file.StorageKey); err != nil {
-		log.Println("storage delete error:", err)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------- trash ----------
+
+// idAndOwner pulls the signed-in user and a valid {id} URL param, or writes the error response.
+func idAndOwner(w http.ResponseWriter, r *http.Request, what string) (id, ownerID string, ok bool) {
+	ownerID, ok = currentUser(w, r)
+	if !ok {
+		return "", "", false
+	}
+	id = chi.URLParam(r, "id")
+	if !isUUID(id) {
+		http.Error(w, what+" not found", http.StatusNotFound)
+		return "", "", false
+	}
+	return id, ownerID, true
+}
+
+func listTrash(w http.ResponseWriter, r *http.Request) {
+	ownerID, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	items, err := database.ListTrash(r.Context(), ownerID)
+	if err != nil {
+		dbError(w, err, "trash")
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func restoreFile(w http.ResponseWriter, r *http.Request) {
+	id, ownerID, ok := idAndOwner(w, r, "file")
+	if !ok {
+		return
+	}
+	if err := database.RestoreFile(r.Context(), id, ownerID); err != nil {
+		dbError(w, err, "file")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func restoreFolder(w http.ResponseWriter, r *http.Request) {
+	id, ownerID, ok := idAndOwner(w, r, "folder")
+	if !ok {
+		return
+	}
+	if err := database.RestoreFolder(r.Context(), id, ownerID); err != nil {
+		dbError(w, err, "folder")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func purgeFile(w http.ResponseWriter, r *http.Request) {
+	id, ownerID, ok := idAndOwner(w, r, "file")
+	if !ok {
+		return
+	}
+	if err := database.PurgeFile(r.Context(), fileStorage, id, ownerID); err != nil {
+		dbError(w, err, "file")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func purgeFolder(w http.ResponseWriter, r *http.Request) {
+	id, ownerID, ok := idAndOwner(w, r, "folder")
+	if !ok {
+		return
+	}
+	if err := database.PurgeFolder(r.Context(), fileStorage, id, ownerID); err != nil {
+		dbError(w, err, "folder")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func emptyTrash(w http.ResponseWriter, r *http.Request) {
+	ownerID, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	items, err := database.ListTrash(r.Context(), ownerID)
+	if err != nil {
+		dbError(w, err, "trash")
+		return
+	}
+	for _, it := range items {
+		if it.Type == "folder" {
+			err = database.PurgeFolder(r.Context(), fileStorage, it.ID, ownerID)
+		} else {
+			err = database.PurgeFile(r.Context(), fileStorage, it.ID, ownerID)
+		}
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			dbError(w, err, "trash")
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

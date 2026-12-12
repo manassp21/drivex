@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Home from './pages/Home';
+import Trash from './pages/Trash';
 import ProtectedRoute from './components/ProtectedRoute';
 import { refreshSession, hasAccessToken } from './api';
 
@@ -24,6 +25,14 @@ function App() {
         />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route
+          path="/trash"
+          element={
+            <ProtectedRoute>
+              <Trash />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/home/:folderID?"
           element={

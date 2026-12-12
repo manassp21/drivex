@@ -141,7 +141,7 @@ function Home() {
   }
 
   async function handleDeleteFolder(id, name) {
-    if (!window.confirm(`Delete the folder "${name}"?`)) return;
+    if (!window.confirm(`Move the folder "${name}" to trash?`)) return;
     try {
       await deleteFolder(id);
       loadData();
@@ -167,7 +167,7 @@ function Home() {
   }
 
   async function handleDeleteFile(id, name) {
-    if (!window.confirm(`Delete "${name}"?`)) return;
+    if (!window.confirm(`Move "${name}" to trash?`)) return;
     try {
       await deleteFile(id);
       loadData();
@@ -203,9 +203,14 @@ function Home() {
           <span className="dx-logo">D</span>
           DriveX
         </div>
-        <button className="dx-btn dx-btn-ghost" onClick={handleLogout}>
-          Log out
-        </button>
+        <div className="dx-actions">
+          <button className="dx-btn dx-btn-ghost" onClick={() => navigate('/trash')}>
+            Trash
+          </button>
+          <button className="dx-btn dx-btn-ghost" onClick={handleLogout}>
+            Log out
+          </button>
+        </div>
       </header>
 
       <main className="dx-main">

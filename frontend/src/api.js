@@ -128,3 +128,18 @@ export async function downloadFile(id, name) {
   a.click();
   URL.revokeObjectURL(url);
 }
+export function listTrash() {
+  return apiFetch('/api/trash');
+}
+
+export function restoreItem(type, id) {
+  return apiFetch(`/api/${type === 'folder' ? 'folders' : 'files'}/${id}/restore`, { method: 'POST' });
+}
+
+export function purgeItem(type, id) {
+  return apiFetch(`/api/trash/${type === 'folder' ? 'folders' : 'files'}/${id}`, { method: 'DELETE' });
+}
+
+export function emptyTrash() {
+  return apiFetch('/api/trash', { method: 'DELETE' });
+}

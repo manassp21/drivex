@@ -226,7 +226,9 @@ func ListFiles(ctx context.Context, ownerID string, folderID *string) ([]*models
 }
 
 func DeleteFile(ctx context.Context, id, ownerID string) error {
-	result, err := DB.Exec(ctx, "DELETE FROM files WHERE id = $1 AND owner_id = $2", id, ownerID)
+	result, err := DB.Exec(ctx,
+		"UPDATE files SET deleted_at = now() WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL",
+		id, ownerID)
 	if err != nil {
 		return err
 	}

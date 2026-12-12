@@ -1,4 +1,3 @@
-
 package models
  
 import "time"
@@ -30,3 +29,12 @@ type File struct {
 	UpdatedAt  time.Time `json:"updated_at" db:"updated_at"`
 }
  
+
+// TrashItem is one top-level entry in the trash (a file or a folder).
+type TrashItem struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Type      string    `json:"type"` // "file" or "folder"
+	SizeBytes int64     `json:"size_bytes"`
+	DeletedAt time.Time `json:"deleted_at"`
+}
