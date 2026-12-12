@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
+	"golang.org/x/time/rate"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -91,16 +93,22 @@ func cleanName(n string) string {
 }
 
 func NewRouter(store storage.Storage) *chi.Mux {
-	return newRouter(store, authmw.RateLimit)
+	general := authmw.NewIPLimiter(20, 60)
+	strict := authmw.NewIPLimiter(rate.Every(6*time.Second), 10)
+	return newRouter(store, general.Middleware, strict.Middleware)
 }
 
-func newRouter(store storage.Storage, limiter func(http.Handler) http.Handler) *chi.Mux {
+func newRouter(store storage.Storage, limiter, authLimiter func(http.Handler) http.Handler) *chi.Mux {
 	fileStorage = store
 	r := chi.NewRouter()
 
 	r.Use(chimw.Logger)
 	r.Use(chimw.Recoverer)
-	r.Use(limiter)
+	r.Route("/api/users", func(r chi.Router) {
+		r.With(authLimiter).Post("/register", RegisterUser)
+		r.With(authLimiter).Post("/login", loginUser)
+		r.With(authmw.AuthMiddleware).Get("/me", getMe)
+	})
 
 	r.Get("/health", healthHandler)
 
